@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import tempfile
 import threading
 from typing import Any
 
@@ -36,6 +37,12 @@ def _duckdb_config() -> dict[str, Any]:
     threads = os.environ.get('PANOCTAGON_DUCKDB_THREADS', DEFAULT_DUCKDB_THREADS).strip()
     if threads:
         config['threads'] = int(threads)
+    # Snapshots live under a read-only mount in production, so route spill files to a writable temp dir.
+    default_temp_dir = str(Path(tempfile.gettempdir()) / 'panoctagon_duckdb')
+    temp_dir = os.environ.get('PANOCTAGON_DUCKDB_TEMP_DIR', default_temp_dir).strip()
+    if temp_dir:
+        Path(temp_dir).mkdir(parents=True, exist_ok=True)
+        config['temp_directory'] = temp_dir
     return config
 
 

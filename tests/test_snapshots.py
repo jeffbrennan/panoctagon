@@ -116,3 +116,39 @@ def test_concurrent_read_connections_apply_duckdb_config_without_mutation(tmp_pa
         assert results == [(2, 2)] * 24
     finally:
         dispose_cached_engines()
+
+
+def test_read_only_snapshot_directory_spills_to_writable_temp_directory(tmp_path: Path, monkeypatch):
+    working = tmp_path / 'working.duckdb'
+    directory = tmp_path / 'published'
+    temp_dir = tmp_path / 'duckdb_spill'
+    seed_dashboard(working)
+    publish_snapshot(working, directory)
+    directory.chmod(0o555)
+    monkeypatch.setenv('PANOCTAGON_API_SNAPSHOT_DIR', str(directory))
+    monkeypatch.setenv('PANOCTAGON_DUCKDB_MEMORY_LIMIT', '48MB')
+    monkeypatch.setenv('PANOCTAGON_DUCKDB_TEMP_DIR', str(temp_dir))
+    dispose_cached_engines()
+    try:
+        engine = get_read_engine()
+        with engine.connect() as conn:
+            configured = conn.execute(text("select current_setting('temp_directory')")).scalar_one()
+            assert Path(configured).resolve() == temp_dir.resolve()
+            # Force a window-function spill past the 48MB memory limit while the snapshot
+            # directory itself is read-only.
+            total, _ = conn.execute(
+                text(
+                    'with base as ('
+                    '  select i, i % 17 as grp, md5(cast(i as varchar)) as pad'
+                    '  from range(300000) t(i)'
+                    '), ranked as ('
+                    '  select i, pad, row_number() over (partition by grp order by pad, i desc) as rn'
+                    '  from base'
+                    ')'
+                    'select count(*), sum(rn) from ranked'
+                )
+            ).one()
+            assert total == 300000
+    finally:
+        dispose_cached_engines()
+        directory.chmod(0o755)

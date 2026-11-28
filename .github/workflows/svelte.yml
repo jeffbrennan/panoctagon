@@ -26,7 +26,7 @@ jobs:
         working-directory: frontend
       - run: npm run check && npm test && npm run build
         working-directory: frontend
-      - run: uv run pytest -q tests/test_dashboard_api.py tests/test_web_server.py tests/test_snapshots.py
+      - run: uv run pytest -q tests/test_dashboard_api.py tests/test_web_server.py tests/test_snapshots.py tests/test_bot_challenge.py
   browser:
     runs-on: ubuntu-latest
     strategy:

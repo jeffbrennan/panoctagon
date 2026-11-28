@@ -224,6 +224,8 @@ def check_write_success(config: ScrapingConfig) -> tuple[bool, Optional[str]]:
     file_size_bytes = config.path.stat().st_size
     file_too_small = file_size_bytes < 1024
 
+    if "Checking your browser" in contents:
+        return False, "bot_challenge"
     if "Search results" in contents:
         return False, "page_not_found"
     if "Internal Server Error" in contents:
@@ -279,21 +281,32 @@ def solve_bot_challenge(
     if "Checking your browser" not in response.text:
         return response
 
-    nonce_match = re.search(r'nonce="([0-9a-f]+)"', response.text)
-    target_match = re.search(r"new Array\((\d+)\+1\)", response.text)
-    if nonce_match is None or target_match is None:
+    nonce_match = re.search(r'nonce\s*=\s*"([0-9a-f]+)"', response.text)
+    if nonce_match is None:
         return response
 
+    target_match = re.search(r'target\s*=\s*"([0-9a-f]+)"', response.text)
+    if target_match is not None:
+        target = target_match.group(1)
+    else:
+        legacy_target_match = re.search(r"new Array\((\d+)\+1\)", response.text)
+        if legacy_target_match is None:
+            return response
+        target = "0" * int(legacy_target_match.group(1))
+
     nonce = nonce_match.group(1)
-    target = "0" * int(target_match.group(1))
 
     n = 0
     while hashlib.sha256(f"{nonce}:{n}".encode()).hexdigest()[: len(target)] != target:
         n += 1
 
     parsed = urlparse(response.url)
-    challenge_url = f"{parsed.scheme}://{parsed.netloc}/__c"
-    session.post(challenge_url, data={"nonce": nonce, "n": n})
+    endpoint_match = re.search(
+        r"xhr\.open\(\s*['\"]POST['\"]\s*,\s*['\"]([^'\"]+)['\"]", response.text
+    )
+    endpoint = endpoint_match.group(1) if endpoint_match else "/__c"
+    challenge_url = f"{parsed.scheme}://{parsed.netloc}{endpoint}"
+    session.post(challenge_url, data={"nonce": nonce, "n": n}, timeout=30)
 
     return session.get(response.url, timeout=30)
 

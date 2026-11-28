@@ -36,6 +36,7 @@
   let viewError = $state(false);
   let loading = $state(initialView !== 'upcoming');
   let metadata = $state.raw<Metadata | null>(null);
+  let dataAsOf = $derived((metadata?.published_at ?? metadata?.last_refresh)?.slice(0, 10) ?? null);
   let fighter = $state(initialParams.get('fighter') || '');
   let sequence = 0;
   let refresh = $state(0);
@@ -193,9 +194,7 @@
       panoctagon
     </a>
     <span class="refresh-label"
-      >{metadata?.last_refresh
-        ? `Data as of ${metadata.last_refresh.slice(0, 10)}`
-        : 'UFC fight analytics'}</span
+      >{dataAsOf ? `Data as of ${dataAsOf}` : 'UFC fight analytics'}</span
     >
   </div>
 </header>
