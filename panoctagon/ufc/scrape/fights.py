@@ -1,4 +1,5 @@
 import datetime
+import re
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -52,7 +53,12 @@ def get_events_needing_refresh(base_dir: Path, months: int = 6) -> list[str]:
         HAVING avg(CASE WHEN f.fighter1_result IS NOT NULL THEN 1.0 ELSE 0.0 END) < 0.5
     """)
     with Session(engine) as session:
-        uids = [row[0] for row in session.execute(query, params={"cutoff": cutoff, "today": today.isoformat()}).all()]
+        uids = [
+            row[0]
+            for row in session.execute(
+                query, params={"cutoff": cutoff, "today": today.isoformat()}
+            ).all()
+        ]
 
     for uid in uids:
         for html_file in base_dir.glob(f"{uid}_*.html"):
@@ -88,12 +94,17 @@ def get_list_of_fights(soup: bs4.BeautifulSoup) -> list[str]:
 
     for table in table_rows:
         for row in table:
-            link = row.get("data-link")
-            if link is None or "fight-details" not in link:
+            link = row.get("data-href") or row.get("data-link")
+            if link is None:
+                anchor = row.find("a", href=re.compile(r"/fight-details/"))
+                if anchor is not None:
+                    link = anchor.get("href")
+            if link is None or "fight-details" not in str(link):
                 continue
 
             fight_uid = str(link).split("/")[-1]
-            fight_uids.append(fight_uid)
+            if fight_uid and fight_uid not in fight_uids:
+                fight_uids.append(fight_uid)
     return fight_uids
 
 
